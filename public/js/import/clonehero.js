@@ -12,7 +12,7 @@ export function parseIni(src) { const o = {}; for (const l of src.split(/\r?\n/)
 function clock(tempos, res) { // tempos: [tick, microseconds per quarter]
   const map = []; for (const [k, us] of tempos.sort((a, b) => a[0] - b[0])) { if (!(us > 0)) continue; const p = map.at(-1); if (p && p.k === k) { p.us = us; continue; } map.push({ k, us, t: p ? p.t + ((k - p.k) * p.us) / res / 1e6 : 0 }); }
   if (!map.length || map[0].k > 0) { const us = 5e5, first = map[0]; if (first) { const d = (first.k * us) / res / 1e6; for (const m of map) m.t += d; } map.unshift({ k: 0, us, t: 0 }); }
-  return { map, at: (k) => { let lo = 0, hi = map.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (map[m].k <= k) lo = m; else hi = m; } const p = map[lo]; return p.t + ((k - p.k) * p.us) / res / 1e6; } };
+  return { map, at: (k) => { let lo = 0, hi = map.length - 1; while (lo < hi) { const m = (lo + hi + 1) >> 1; if (map[m].k <= k) lo = m; else hi = m - 1; } const p = map[lo]; return p.t + ((k - p.k) * p.us) / res / 1e6; } };
 }
 
 // Both readers give the same thing: tracks[part][diff] = {notes: [{k, n, len}], power: [[from, to]]}

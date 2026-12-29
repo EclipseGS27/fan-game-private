@@ -60,3 +60,7 @@ test('songs are found in archives, folders and .sng files, and the same song alw
 test('easier versions only use notes from the original', () => {
   const n = tidy(Array.from({ length: 400 }, (_, i) => ({ t: 1 + i * 0.11, lane: i % 5, dur: 0 }))), beats = Array.from({ length: 100 }, (_, i) => i * 0.44); let last = 1e9; for (const d of ['hard', 'normal', 'easy']) { const s = soften(n, beats, d); assert.ok(s.length > 20 && s.length < last); last = s.length; for (const x of s) assert.ok(n.some((y) => y.t === x.t && y.lane === x.lane)); }
 });
+test('tempo changes in the middle of a Clone Hero song are followed', () => {
+  const src = text().replace('0 = B 120000', '0 = B 120000\r\n  1920 = B 60000\r\n  3840 = B 240000\r\n  5760 = B 120000'), g = heroSong({ chart: src, names: [] }).parts.guitar.expert.notes;
+  near(g[9].t, 4.5); near(g[10].t, 5); near(g[15].t, 10); near(g[20].t, 15); near(g[24].t, 16); near(g[30].t, 17.5); near(g[34].t, 19.5);
+});

@@ -67,7 +67,7 @@ export class Engine {
     this.remember(id, song); return song;
   }
 
-  remember(id, song) { this.cache.set(id, song); const old = [...this.cache.keys()].filter((k) => k !== id); while (old.length > 2) this.cache.delete(old.shift()); }
+  remember(id, song) { this.cache.set(id, song); const old = [...this.cache.keys()].filter((k) => k !== id); while (old.length > (song.files ? 0 : 2)) this.cache.delete(old.shift()); }
 
   async decode(bytes) { try { return await this.ctx.decodeAudioData(bytes.slice().buffer); } catch { throw new Error('This browser could not read that audio. MP3 and WAV work everywhere; OGG and OPUS need an up-to-date browser.'); } }
 
@@ -75,7 +75,7 @@ export class Engine {
   // song from another game: several audio files end to end, and its own charts.
   async loadFile(bytes, meta = {}, onProgress = () => {}, part = null) {
     bytes = new Uint8Array(bytes); const pack = meta.pack, id = meta.id || 'up-' + fingerprint(pack ? new TextEncoder().encode(fingerprint(bytes) + JSON.stringify([pack.title, pack.artist, pack.files, pack.charts, pack.sing])) : bytes);
-    if (this.cache.has(id)) { const s = this.cache.get(id); if (part) await this.split(s, part); return s; }
+    if (this.cache.has(id)) { const s = this.cache.get(id); if (part) await this.split(s, part); else await s.job; return s; }
     onProgress(0.02, 'Decoding'); let r = meta.analysis; const files = pack?.files || r?.files, song = { id, upload: true, title: meta.title || pack?.title || 'Untitled', artist: meta.artist || pack?.artist || 'Your song', vibe: 'Your upload', bytes, files };
     if (files) await this.split(song, r ? part || 'all' : 'all'); else song.full = await this.decode(bytes);
     const full = song.full; song.duration = Math.max(full.duration, song.mine?.duration || 0);
@@ -99,7 +99,8 @@ export class Engine {
   split(song, part) {
     if (!song.files) return song; const key = song.files.some((f) => f.role === part) ? part : 'all';
     return (song.job = (song.job || Promise.resolve()).catch(() => {}).then(async () => {
-      if (song.split === key) return song; const mix = {};
+      if (song.split === key) return song; const mix = {}; song.full = song.mine = song.split = null; // free the old mix first: phones are short of memory
+     
       for (const f of song.files) {
         const b = await this.decode(song.bytes.subarray(f.at, f.at + f.len)), k = f.role === key ? 'mine' : 'full', old = mix[k]; let to = old;
         if (!old || b.length > old.length || (old.numberOfChannels < 2 && b.numberOfChannels > 1)) { to = this.ctx.createBuffer(Math.min(2, Math.max(b.numberOfChannels, old?.numberOfChannels || 1)), Math.max(b.length, old?.length || 0), b.sampleRate); if (old) add(to, old); }
