@@ -50,7 +50,7 @@ export class Play {
   on(ev) {
     const { engine: E, scene: S, judge: J } = this;
     if (ev.type === 'hit') {
-      E.setMine(true); E.hit(ev.grade, ev.note.midi, ev.lane); S.hit(ev.lane, ev.grade, { od: J.od, combo: J.combo, off: ev.off, note: ev.note }); this.buzz(ev.grade === 'perfect' ? 14 : 8);
+      E.setMine(true); S.hit(ev.lane, ev.grade, { od: J.od, combo: J.combo, off: ev.off, note: ev.note }); this.buzz(ev.grade === 'perfect' ? 14 : 8);
       if (ev.grade === 'perfect') this.markSlot(ev.note.t);
       if (ev.phrase) { E.streak(); S.banner('CHARGED', rgb('#8ffcff'), J.charge >= 0.3 ? 'OVERDRIVE IS READY' : ''); }
       const tiers = [25, 50, 100, 200, 300, 400, 500, 750, 1000], n = tiers.filter((x) => x <= J.combo).length; if (n > this.tier) { S.banner(`${tiers[n - 1]} COMBO`, undefined, ['', 'NICE HANDS', 'THE CROWD IS LOUD', 'BONES ON FIRE', 'UNREAL'][Math.min(4, n)]); S.burst(0.45 + n * 0.12); E.streak(); if (S.world === 'inferno') S.strike(); } this.tier = n;

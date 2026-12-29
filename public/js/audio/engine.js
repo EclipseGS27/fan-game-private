@@ -172,16 +172,6 @@ export class Engine {
     if (swell) { g.gain.setValueAtTime(0.001, t); g.gain.exponentialRampToValueAtTime(vol, t + dur * 0.4); } else g.gain.setValueAtTime(vol, t);
     g.gain.exponentialRampToValueAtTime(0.001, t + dur); s.connect(f).connect(g).connect(this.sfx); s.start(t, Math.random() * 0.5); s.stop(t + dur + 0.02);
   }
-  // A bone xylophone tuned to the note you hit: brighter the closer to the beat.
-  hit(grade, midi, lane) {
-    if (!this.ctx) return;
-    if (lane === 4) { this.blip(120, 0.11, { type: 'sine', vol: 0.75, to: 42 }); this.hiss(1800, 0.02, { vol: 0.3 }); return; }
-    const f = 440 * 2 ** (((midi ? 72 + (midi % 12) : 76 + lane * 3) - 69) / 12), v = { perfect: 1, great: 0.75, ok: 0.5 }[grade];
-    this.hiss(3600, 0.018, { vol: 0.5 * v, q: 0.8 });
-    this.blip(f, 0.09, { type: 'triangle', vol: 0.26 * v });
-    this.blip(f * 3.93, 0.035, { type: 'sine', vol: 0.16 * v });
-    if (grade === 'perfect') this.blip(f * 2, 0.16, { type: 'sine', vol: 0.09, at: 0.012 });
-  }
   miss() { this.blip(150, 0.12, { type: 'square', vol: 0.09, to: 60 }); this.hiss(420, 0.07, { vol: 0.2 }); }
   ghost() { this.hiss(900, 0.03, { vol: 0.12 }); }
   streak() { [0, 4, 7, 12].forEach((s, i) => this.blip(523 * 2 ** (s / 12), 0.14, { vol: 0.13, at: i * 0.045 })); this.cheer(0.16); }

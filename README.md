@@ -33,6 +33,7 @@ Keys can be changed in Settings. Settings also measures the delay of wireless he
   - Five frets, piano-style osu!mania keys and osu! screen positions are fitted to four lanes by `lanes.js`, which keeps the direction of every phrase. Open notes and thumb keys use the wide bar. Four-key osu!mania and Clone Hero drums need no changes.
   - An osu! map plays on Guitar and Keys, and osu!taiko on Drums. Parts and difficulties a song lacks are filled in: parts by listening to the audio, easier difficulties by thinning the original chart.
   - Clone Hero songs with one file per instrument mute your own instrument when you miss.
+- **Search.** The box above the setlist filters your songs, and links the same search to osu! and Fullcombo. Files come back through **Add songs**, because the hosted page may not load from other sites.
 - **Art.** Everything is drawn in code under `public/js/gfx`. `worlds.js` holds the four worlds; `skeleton.js` holds the band.
 
 ## Known limits

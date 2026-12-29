@@ -30,7 +30,7 @@ void main(){
     vec3 c=vor(vec2(q.x/rw*3.2+slab.x*7., q.y*1.1));
     float tone=.75+n*.75-(1.-smoothstep(0.,.5,c.y))*.3; col=pick(tone,d);
     float crack=step(c.y,.055*min(z,2.5)+.02)*step(.45,c.z);
-    col=mix(col, mix(C[3],C[4],step(.5,beat*.8+energy*.3+c.z*.3-.2)), crack*(1.-far*.6));
+    col=mix(col, mix(C[3],C[4],step(.5,beat*.8+energy*.3+c.z*.3-.2)), crack*(.42-far*.25)); // dim, so notes stay the brightest thing here
     float seam=fract(Z*.5); if(seam<.035*z||fx<.035*z||fx>1.-.035*z) col=C[7];
     int li=int(L); float g=lane[li]*(1.-smoothstep(1.,4.8,z)); if(g>d*.9) col=mix(col,laneC[li],.62);
     if(kick>.0 && kick*(1.2-abs(z-1.)*.9)>d) col=mix(col,C[5],.55);

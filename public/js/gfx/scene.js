@@ -7,7 +7,7 @@ import * as SK from './skeleton.js';
 import { WORLDS, paintLandmark, paintSky, paintRidge, paintProps, LW, LH, PW, PH } from './worlds.js';
 
 const K = 2.7; // runway speed: strike-line widths of depth per second
-export const LANE_HEX = [['#e8481a', '#ff8a4a', '#8a1f0a'], ['#f0b41c', '#ffe27a', '#8f5a08'], ['#18b8a0', '#7ff0dc', '#0a5c58'], ['#7a45e6', '#b99aff', '#3a1b8a'], ['#e02450', '#ff7d94', '#7a0c2c']];
+export const LANE_HEX = [['#ff1f45', '#ffc4cc', '#7a0520'], ['#f0b41c', '#ffe27a', '#8f5a08'], ['#18b8a0', '#7ff0dc', '#0a5c58'], ['#7a45e6', '#b99aff', '#3a1b8a'], ['#ff4d6d', '#ffe0e5', '#7a0c2c']];
 const LC = LANE_HEX.map((l) => l.map(rgb)), WHITE = [1, 1, 1], BLACK = rgb('#0b080d'), GREY = [rgb('#5a5560'), rgb('#77717e'), rgb('#36323c')], ODC = [rgb('#8ffcff'), rgb('#ffffff'), rgb('#2590b8')], GOLD = rgb('#ffd23f');
 const ICONS = [ // one emblem per lane so colour is never the only cue
   ['.###.', '##.##', '#...#', '##.##', '.###.'], ['...##', '..##.', '.####', '..##.', '.##..'], ['.###.', '#.#.#', '#####', '.###.', '.#.#.'], ['##.##', '#####', '.###.', '#####', '##.##'],
@@ -66,6 +66,7 @@ export class Scene {
   slab(X, w, z, c, h, icon, a = 1) {
     const g = this.gl, zf = z - 0.075, zb = z + 0.085, [x0, y0] = this.at(X - w, zf), [x1] = this.at(X + w, zf), [x2, y2] = this.at(X + w, zb), [x3] = this.at(X - w, zb), H = Math.max(1.5, h / z), R = Math.round;
     const [a0, a1, b0, b1, yf, yb] = [R(x0), R(x1), R(x3), R(x2), R(y0), R(y2)], T = R(yf - H), U = R(yb - H), o = 1;
+    if (a1 - a0 > 12) { const r = 2; g.quad(b0 - r, U - r, b1 + r, U - r, a1 + r, T, a0 - r, T, c[1], a); g.rect(a0 - r, T, a1 - a0 + 2 * r, yf - T + r, c[1], a); } // a pale rim lifts notes off any ground
     g.quad(b0 - o, U - o, b1 + o, U - o, a1 + o, T, a0 - o, T, BLACK, a); g.quad(a0 - o, T, a1 + o, T, a1 + o, yf + o, a0 - o, yf + o, BLACK, a);
     g.rect(a0, T, a1 - a0, yf - T, c[2], a); g.quad(b0, U, b1, U, a1, T, a0, T, c[0], a);
     if (T - U > 3) { const m = R(U + (T - U) * 0.3), k = (m - U) / (T - U); g.quad(b0, U, b1, U, b1 + (a1 - b1) * k, m, b0 + (a0 - b0) * k, m, c[1], a); } else g.rect(b0, U, b1 - b0, 1, c[1], a);
