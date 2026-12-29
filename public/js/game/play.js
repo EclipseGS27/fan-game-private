@@ -18,7 +18,7 @@ export class Play {
   constructor({ engine, scene, song, part, diff, session, settings, mic, onEnd, auto }) {
     Object.assign(this, { engine, scene, song, part, diff, session, settings, mic, onEnd, auto });
     this.chart = song.charts[part][diff].notes; this.down = [false, false, false, false, false]; this.seen = new Map(); this.slots = []; this.locked = new Set(); this.locks = 0; this.pad = []; this.touches = new Map(); this.firstNote = 0; this.tier = 0; this.sent = 0; this.paused = false;
-    this.multi = session && session.players().length > 1; this.keys = settings.keys;
+    this.bar = this.chart.some((n) => n.lane === KICK); this.multi = session && session.players().length > 1; this.keys = settings.keys;
   }
   // `lead`: seconds until the song's zero. Negative means it is already under way.
   start(lead) {
@@ -42,7 +42,7 @@ export class Play {
   time(perf) { return this.engine.time(perf); }
   emote(i) { this.session.net.set({ em: [i, Date.now()] }); }
 
-  press(l, perf) { if (this.auto && !this.byAuto) return; this.down[l] = true; const t = this.byAuto ? this.autoT : this.time(perf); let ev = this.judge.press(l, t); if (ev.type === 'ghost' && this.touch && this.part === 'drums' && l !== KICK) { const k = this.judge.press(KICK, t); if (k.type === 'hit') ev = k; } this.on(ev); if (ev.type === 'hit' && this.touch && l !== KICK && this.part === 'drums') { const k = this.judge.lanes[KICK][this.judge.head[KICK]]; if (k && k.state === 'wait' && Math.abs(k.t - ev.note.t) < 0.05) this.on(this.judge.press(KICK, k.t + ev.off)); } }
+  press(l, perf) { if (this.auto && !this.byAuto) return; this.down[l] = true; const t = this.byAuto ? this.autoT : this.time(perf); let ev = this.judge.press(l, t); if (ev.type === 'ghost' && this.touch && this.bar && l !== KICK) { const k = this.judge.press(KICK, t); if (k.type === 'hit') ev = k; } this.on(ev); if (ev.type === 'hit' && this.touch && l !== KICK && this.bar) { const k = this.judge.lanes[KICK][this.judge.head[KICK]]; if (k && k.state === 'wait' && Math.abs(k.t - ev.note.t) < 0.05) this.on(this.judge.press(KICK, k.t + ev.off)); } }
   release(l, perf) { this.down[l] = false; const ev = this.judge.release(l, this.time(perf)); if (ev) this.on(ev); }
   overdrive() { if (this.judge.overdrive(this.time())) { this.engine.overdrive(); this.engine.cheer(0.3); this.scene.burst(1); this.scene.banner('OVERDRIVE', rgb('#8ffcff'), this.multi ? 'STACK IT WITH YOUR BAND' : 'DOUBLE POINTS'); this.buzz(120); } }
   buzz(ms) { if (this.touch) navigator.vibrate?.(ms); const p = this.padRef; if (p?.vibrationActuator) p.vibrationActuator.playEffect?.('dual-rumble', { duration: ms, strongMagnitude: 0.5, weakMagnitude: 0.7 }).catch?.(() => {}); }

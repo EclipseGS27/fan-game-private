@@ -9,6 +9,7 @@ import { Play, COLORS } from './game/play.js';
 import { SoloNet, ServerNet, RoomNet } from './net/net.js';
 import { Session, newCode } from './net/session.js';
 import { save, load, songs as shelf } from './store.js';
+import { findSongs, isSongFile, packedCharts } from './import/index.js';
 
 const $ = (id) => document.getElementById(id), el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const PART_NAME = { guitar: 'Guitar', bass: 'Bass', drums: 'Drums', vocals: 'Vocals', piano: 'Keys' }, DIFF_NAME = { easy: 'Easy', normal: 'Normal', hard: 'Hard', expert: 'Expert' };
@@ -24,17 +25,16 @@ function show(name) { screen = name; for (const s of document.querySelectorAll('
 const note = (id, msg) => { $(id).textContent = msg || ''; };
 
 // ---- songs -------------------------------------------------------------------
-const cards = new Map();
+const cards = new Map(), KIND = { osu: 'osu! beatmap', hero: 'Clone Hero song' };
 function songInfo(id) {
   if (cards.has(id)) return cards.get(id); const s = getSong(id);
   if (s) { const i = { id, title: s.title, artist: s.artist, world: s.world, bpm: s.bpm, vibe: s.vibe, duration: s.duration, charts: makeAllCharts(s.parts, s.beats, s.duration) }; cards.set(id, i); return i; }
-  const u = uploads.find((x) => x.id === id); return u ? { id, title: u.title, artist: u.artist, world: u.world, bpm: u.analysis.bpm, vibe: 'Your upload', duration: u.duration, charts: engine.cache.get(id)?.charts, upload: true } : null;
+  const u = uploads.find((x) => x.id === id); return u ? { id, title: u.title, artist: u.artist, world: u.world, bpm: u.analysis.bpm, vibe: KIND[u.analysis.kind] || 'Your upload', duration: u.duration, credit: u.analysis.credit, charts: engine.cache.get(id)?.charts, upload: true } : null;
 }
-async function getPlayable(id, onP) {
-  if (getSong(id)) return engine.loadBuiltin(id, onP);
-  const u = uploads.find((x) => x.id === id) || (await shelf.get(id)); if (u) return engine.loadFile(u.bytes, u, onP);
-  if (engine.cache.has(id)) return engine.cache.get(id);
-  if (session?.net.fetchSong) { onP?.(0.1); const r = await session.net.fetchSong(id); return engine.loadFile(r.bytes, { id, ...r.meta }, onP); }
+async function getPlayable(id, onP, part) { // `part`: whose instrument must be on its own track
+  if (getSong(id)) return engine.loadBuiltin(id, onP); if (engine.cache.has(id)) return engine.loadFile([], { id }, onP, part);
+  const u = uploads.find((x) => x.id === id), full = u?.bytes ? u : await shelf.get(id); if (full) return engine.loadFile(full.bytes, { ...full, ...u, bytes: null }, onP, part || S.part);
+  if (session?.net.fetchSong) { onP?.(0.1); const r = await session.net.fetchSong(id); return engine.loadFile(r.bytes, { id, ...r.meta }, onP, part || S.part); }
   throw Object.assign(new Error('need-file'), { needFile: true });
 }
 const thumbs = {};
@@ -50,33 +50,52 @@ async function preview(id) {
 function pickSong(id) { S.song = id; const i = songInfo(id); if (session?.isHost) session.setCfg({ song: { id, title: i.title, artist: i.artist, world: i.world, upload: !!i.upload } }); if (i?.upload) shareUpload(id); drawLobby(); scene.setWorld(i.world); preview(id); }
 async function shareUpload(id) { if (!session?.net.share || session.shared === id) return; try { const s = await getPlayable(id); await session.net.share(s); session.shared = id; note('upnote', 'Shared with the band.'); } catch (e) { note('upnote', e.message); } }
 
-async function addFile(file) {
-  if (!file) return; try {
-    await engine.wake(); const bytes = await file.arrayBuffer(); const base = file.name.replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(), [a, b] = base.split(/\s+-\s+/); const need = session && !session.isHost && session.cfg?.song?.upload ? session.cfg.song : null;
-    const s = await engine.loadFile(bytes, { title: (b || a).slice(0, 60), artist: b ? a.slice(0, 40) : 'Your song' }, (p, w) => note('upnote', `${w || 'Listening'}: ${Math.round(p * 100)}%`));
-    const rec = { id: s.id, title: s.title, artist: s.artist, world: s.world, duration: s.duration, bytes, analysis: s.analysis }; uploads = [rec, ...uploads.filter((u) => u.id !== s.id)]; shelf.put(rec);
-    if (need && need.id !== s.id) return note('upnote', `That is a different file from the host’s. Ask them for the exact file of “${need.title}”.`);
-    note('upnote', `Charted “${s.title}” at ${Math.round(s.bpm)} beats a minute.`); if (!session || session.isHost) pickSong(s.id); else drawLobby();
-  } catch (e) { note('upnote', e.message); }
+async function keep(s) { // remember an added song; its audio stays on disk, not in memory
+  const rec = { id: s.id, title: s.title, artist: s.artist, world: s.world, duration: s.duration, bytes: s.bytes, analysis: s.analysis }, ok = await shelf.put(rec);
+  uploads = [ok ? { ...rec, bytes: null } : rec, ...uploads.filter((u) => u.id !== s.id)]; return ok;
 }
+let adding = false;
+async function addFiles(files) { // [{path, read}]
+  if (!files.length) return; if (adding) return note('upnote', 'Still working on the last ones.'); adding = true;
+  const need = session && !session.isHost && session.cfg?.song?.upload ? session.cfg.song : null, bad = [], done = []; let last = null;
+  try {
+    await engine.wake(); note('upnote', 'Opening'); const other = files.filter((f) => isSongFile(f.path) || files.some((g) => /\.(osu|chart|midi?)$/i.test(g.path) && dirOf(g.path) === dirOf(f.path)) || /\.(rar|7z)$/i.test(f.path)), plain = files.filter((f) => !other.includes(f) && /\.(mp3|wav|ogg|opus|m4a|flac|aac|webm|mp4)$/i.test(f.path)), { songs, problems } = await findSongs(other); bad.push(...problems);
+    const jobs = [...songs.map((x) => ({ name: x.name, run: async (p) => { const pack = await x.open(); return engine.loadFile(pack.bytes, { pack }, p); } })), ...plain.map((f) => { const base = f.path.split('/').pop().replace(/\.[^.]+$/, '').replace(/[_]+/g, ' ').trim(), [a, b] = base.split(/\s+-\s+/); return { name: base, run: async (p) => engine.loadFile(await f.read(), { title: (b || a).slice(0, 60), artist: b ? a.slice(0, 40) : 'Your song' }, p) }; })];
+    if (!jobs.length && !bad.length) bad.push(files.length > 1 ? 'No songs found in there.' : 'That is not a song file this game knows.');
+    for (const [i, j] of jobs.entries()) { const tag = jobs.length > 1 ? `${i + 1} of ${jobs.length}, ` : ''; try { const s = await j.run((p, w) => note('upnote', `${tag}${j.name.slice(0, 40)}. ${w || 'Listening'}: ${Math.round(p * 100)}%`)); if (!(await keep(s))) bad.push(`${s.title}: added, but this browser had no room to save it for next time.`); done.push(s); last = s; if (screen === 'lobby') drawLobby(); } catch (e) { bad.push(`${j.name.slice(0, 60)}: ${e.message}`); } }
+  } catch (e) { bad.push(e.message); } finally { adding = false; }
+  const msg = done.length === 1 ? `Added “${last.title}”, ${Math.round(last.bpm)} beats a minute.` : done.length ? `Added ${done.length} songs.` : ''; note('upnote', [msg, ...bad.slice(0, 6), bad.length > 6 ? `and ${bad.length - 6} more problems.` : ''].filter(Boolean).join('\n'));
+  if (!last || !session) return; if (need && !done.some((s) => s.id === need.id)) return note('upnote', `That is a different file from the host’s. Ask them for the exact file of “${need.title}”.`);
+  const own = last.analysis.charts && Object.keys(last.analysis.charts); if (own?.length && !own.includes(S.part) && !(S.part === 'vocals' && last.analysis.sung)) { S.part = own[0]; save('part', S.part); session.net.set({ p: S.part }); }
+  if (session.isHost && screen === 'lobby') pickSong(last.id); else drawLobby();
+}
+const dirOf = (p) => p.slice(0, p.lastIndexOf('/') + 1), wrap = (f, path) => ({ path: path || f.webkitRelativePath || f.name, read: async () => new Uint8Array(await f.arrayBuffer()) });
+async function dropped(dt) { // folders arrive as entries that have to be walked
+  const roots = [...dt.items].map((i) => i.webkitGetAsEntry?.()).filter(Boolean); if (!roots.length) return [...dt.files].map((f) => wrap(f)); const out = [];
+  const walk = async (e) => { if (e.isFile) return out.push(wrap(await new Promise((a, b) => e.file(a, b)), e.fullPath.slice(1))); const r = e.createReader(); for (;;) { const l = await new Promise((a, b) => r.readEntries(a, b)); if (!l.length) break; for (const x of l) await walk(x); } }; for (const e of roots) await walk(e); return out;
+}
+const levels = new Map(); // charts of a stored song, without loading its audio
+function chartsFor(id, info) { const c = info?.charts || engine.cache.get(id)?.charts; if (c) return c; const u = uploads.find((x) => x.id === id); if (!u?.analysis?.files) return null; if (!levels.has(id)) { levels.clear(); levels.set(id, packedCharts(u.analysis, u.duration)); } return levels.get(id); }
 
 // ---- lobby ---------------------------------------------------------------------
 function drawLobby() {
   if (screen !== 'lobby') return; const multi = session.net.kind !== 'solo', host = session.isHost, cfg = session.cfg, cur = multi && cfg?.song ? cfg.song.id : S.song, info = songInfo(cur) || (cfg?.song && { ...cfg.song, vibe: 'Host’s song' });
   if (info && scene.world !== info.world) scene.setWorld(info.world); const others = session.net.others();
   const list = $('songlist'); list.replaceChildren(...[...SONG_IDS, ...uploads.map((u) => u.id)].map((id) => { const i = songInfo(id), b = el('button', { className: 'song' + (id === cur ? ' on' : ''), disabled: multi && !host, onclick: () => { engine.ui(); pickSong(id); } }, thumb(i.world), el('strong', { textContent: i.title }), el('small', { textContent: `${i.vibe}, ${Math.round(i.bpm)} bpm` })); return b; }));
-  $('drop').querySelector('span').textContent = multi && !host && cfg?.song?.upload && !songInfo(cur) && !session.net.fetchSong ? 'Load the host’s song file' : 'Add your own song';
-  $('songname').textContent = info?.title || ''; $('songmeta').textContent = info ? `${info.artist}. ${WORLDS[info.world]?.name || ''}: ${(WORLDS[info.world]?.blurb || '').toLowerCase()}.` : '';
-  $('worlds').hidden = !(info?.upload && uploads.some((u) => u.id === cur) && (!multi || host)); if (!$('worlds').hidden) $('worlds').replaceChildren(...WORLD_IDS.map((w) => el('button', { textContent: WORLDS[w].name, className: w === info.world ? 'on' : '', onclick: () => { const u = uploads.find((x) => x.id === cur); u.world = w; shelf.put(u); const c = engine.cache.get(cur); if (c) c.world = w; session.shared = null; pickSong(cur); } })));
+  $('drop').querySelector('span').textContent = multi && !host && cfg?.song?.upload && !songInfo(cur) && !session.net.fetchSong ? 'Load the host’s song file' : 'Add songs';
+  $('songname').textContent = info?.title || ''; $('songmeta').textContent = info ? `${info.artist}. ${info.credit ? `Charted by ${info.credit}. ` : ''}${WORLDS[info.world]?.name || ''}: ${(WORLDS[info.world]?.blurb || '').toLowerCase()}.` : '';
+  $('remove').hidden = !(info?.upload && uploads.some((u) => u.id === cur) && (!multi || host)); $('worlds').hidden = !(info?.upload && uploads.some((u) => u.id === cur) && (!multi || host)); if (!$('worlds').hidden) $('worlds').replaceChildren(...WORLD_IDS.map((w) => el('button', { textContent: WORLDS[w].name, className: w === info.world ? 'on' : '', onclick: () => { const u = uploads.find((x) => x.id === cur); u.world = w; if (u.bytes) shelf.put(u); else shelf.get(cur).then((r) => r && shelf.put({ ...r, world: w })); const c = engine.cache.get(cur); if (c) c.world = w; session.shared = null; pickSong(cur); } })));
   const kids = $('partlist').children; if (!kids.length) $('partlist').replaceChildren(...PARTS.map((p) => el('button', { onclick: () => { engine.ui(); S.part = p; save('part', p); session.net.set({ p }); drawLobby(); } }, portrait(p), el('span', { textContent: PART_NAME[p] }), el('i'))));
   PARTS.forEach((p, i) => { kids[i].className = p === S.part ? 'on' : ''; kids[i].lastChild.textContent = others.filter((o) => o.s.p === p).map((o) => String(o.s.n).slice(0, 14)).join(', '); });
-  const ch = info?.charts || engine.cache.get(cur)?.charts; $('difflist').replaceChildren(...DIFFS.map((d) => { const lv = ch?.[S.part][d].level || 0, dots = el('i'); for (let i = 0; i < 10; i++) dots.append(el('b', { className: i < lv ? 'f' : '' })); return el('button', { className: d === S.diff ? 'on' : '', onclick: () => { engine.ui(); S.diff = d; save('diff', d); session.net.set({ d }); drawLobby(); } }, DIFF_NAME[d], dots); }));
+  const ch = chartsFor(cur, info), kind = KIND[uploads.find((u) => u.id === cur)?.analysis.kind || engine.cache.get(cur)?.analysis?.kind], mine = ch?.[S.part][S.diff];
+  note('mapnote', !kind || !mine ? '' : !DIFFS.some((d) => ch[S.part][d].own) ? `${PART_NAME[S.part]} is not in this ${kind}, so the game charted it by ear. In it: ${PARTS.filter((p) => DIFFS.some((d) => ch[p][d].own)).map((p) => PART_NAME[p]).join(', ')}.` : mine.own ? (mine.label ? `Original chart: ${mine.label}` : 'Original chart') : 'Made easier or harder from the original chart.');
+   $('difflist').replaceChildren(...DIFFS.map((d) => { const lv = ch?.[S.part][d].level || 0, dots = el('i'); for (let i = 0; i < 10; i++) dots.append(el('b', { className: i < lv ? 'f' : '' })); return el('button', { className: d === S.diff ? 'on' : '', onclick: () => { engine.ui(); S.diff = d; save('diff', d); session.net.set({ d }); drawLobby(); } }, DIFF_NAME[d], dots); }));
   $('microw').hidden = S.part !== 'vocals' || !navigator.mediaDevices; $('band').querySelector('h2').textContent = multi ? 'The band' : 'You';
   $('room').replaceChildren(...(multi ? [el('span', { textContent: 'Room code' }), el('b', { textContent: session.code }), ...(session.net.kind === 'server' ? [el('button', { textContent: 'Copy link', onclick: (e) => { const b = e.currentTarget; navigator.clipboard?.writeText(`${location.origin}${location.pathname}#${session.code}`).then(() => { b.textContent = 'Copied'; }, () => {}); } })] : [])] : []));
   $('players').replaceChildren(...(multi ? session.players().map((p) => el('div', { className: 'player' }, Object.assign(el('u'), { style: `background:${COLORS[p.s.c % 8 || 0]}` }), el('div', {}, String(p.s.n || '').slice(0, 14) + (p.id === session.net.me ? ' (you)' : ''), el('small', { textContent: `${PART_NAME[p.s.p] || ''}, ${DIFF_NAME[p.s.d]?.toLowerCase() || ''}` })), el('em', { textContent: p.id === session.host.id ? 'Leader' : p.s.r ? 'Ready' : '' }))) : []));
   $('moderow').hidden = !multi; for (const b of $('moderow').children) { b.className = (cfg?.mode || 'band') === b.dataset.mode ? 'on' : ''; b.disabled = !host; }
   const waiting = others.filter((o) => !o.s.r && o.id !== session.host?.id).length, go = $('go'), live = cfg?.phase === 'play' || cfg?.phase === 'load'; go.disabled = false;
-  if (!multi) { go.textContent = 'Play'; note('gonote', `Keys: ${settings.labels().slice(0, 4).join(' ')}${S.part === 'drums' ? `, ${settings.labels()[4]} for the kick` : ''}. Enter for Overdrive.`); }
+  if (!multi) { go.textContent = 'Play'; note('gonote', `Keys: ${settings.labels().slice(0, 4).join(' ')}${mine?.notes.some((n) => n.lane === 4) ? `, ${settings.labels()[4]} for the ${S.part === 'drums' ? 'kick' : 'wide bar'}` : ''}. Enter for Overdrive.`); }
   else if (host) { go.textContent = 'Start the show'; note('gonote', !session.net.online ? 'Reconnecting' : !others.length ? `Give friends the code ${session.code}. You can start alone and they can drop in.` : waiting ? `Waiting on ${waiting} of ${others.length} to be ready. You can start anyway.` : 'Everyone is ready.'); }
   else if (live) { go.textContent = 'Jump in now'; note('gonote', 'The band is already playing.'); } else { go.textContent = session.me.r ? 'Not ready' : 'Ready'; note('gonote', !session.net.online ? 'Reconnecting' : session.me.r ? 'Waiting for the leader to start.' : 'Pick your part, then hit Ready.'); }
 }
@@ -93,13 +112,13 @@ function onCfg({ cfg, old }) {
 }
 async function begin() { // load the song, then wait for everyone
   const cfg = session.cfg; loadingRun = cfg.run; session.net.set({ r: false, run: cfg.run }); show('loading'); engine.stop(); $('loadbar').style.width = '0'; $('loadtext').textContent = 'Tuning up'; note('loadnote', 'Your instrument goes quiet when you miss and snaps back when you hit.');
-  try { const s = await getPlayable(cfg.song.id, (p) => ($('loadbar').style.width = p * 100 + '%')); if (cfg.song.world) s.world = cfg.song.world; begin.song = s; begin.mic = null; if (S.mic && S.part === 'vocals') { try { begin.mic = new Mic(); await begin.mic.start(engine.ctx); } catch { begin.mic = null; S.mic = false; $('usemic').checked = false; } } if (session?.cfg?.run !== loadingRun) return; session.loaded(); $('loadtext').textContent = 'Waiting for the band'; if (session.cfg.phase === 'play') launch(); }
+  try { const s = await getPlayable(cfg.song.id, (p) => ($('loadbar').style.width = p * 100 + '%'), S.part); if (cfg.song.world) s.world = cfg.song.world; begin.song = s; begin.mic = null; if (S.mic && S.part === 'vocals') { try { begin.mic = new Mic(); await begin.mic.start(engine.ctx); } catch { begin.mic = null; S.mic = false; $('usemic').checked = false; } } if (session?.cfg?.run !== loadingRun) return; session.loaded(); $('loadtext').textContent = 'Waiting for the band'; if (session.cfg.phase === 'play') launch(); }
   catch (e) { show('lobby'); drawLobby(); note('upnote', e.needFile ? `The leader picked their own song, “${cfg.song.title}”. Load the same file here, then jump in.` : e.message); }
 }
 function launch() { if (!begin.song || play || session.me.ld !== session.cfg.run) return; startPlay(begin.song, session.toLocal(session.cfg.at) - performance.now() / 1000, session.net.kind === 'solo' ? null : session); }
 async function soloStart() {
   show('loading'); engine.stop(); $('loadtext').textContent = 'Tuning up'; note('loadnote', 'Your instrument goes quiet when you miss and snaps back when you hit.'); $('loadbar').style.width = '0';
-  try { const s = await getPlayable(S.song, (p) => ($('loadbar').style.width = p * 100 + '%')); let mic = null; if (S.mic && S.part === 'vocals') { try { mic = new Mic(); await mic.start(engine.ctx); } catch { mic = null; S.mic = false; $('usemic').checked = false; } } begin.mic = mic; startPlay(s, 2.6, null); } catch (e) { show('lobby'); drawLobby(); note('gonote', e.message); }
+  try { const s = await getPlayable(S.song, (p) => ($('loadbar').style.width = p * 100 + '%'), S.part); let mic = null; if (S.mic && S.part === 'vocals') { try { mic = new Mic(); await mic.start(engine.ctx); } catch { mic = null; S.mic = false; $('usemic').checked = false; } } begin.mic = mic; startPlay(s, 2.6, null); } catch (e) { show('lobby'); drawLobby(); note('gonote', e.message); }
 }
 function startPlay(song, lead, sess) {
   show('game'); begin.song = null; scene.parts = []; scene.pops = []; scene.ban = null; scene.shown = 0;
@@ -147,7 +166,9 @@ $('opts').onclick = $('opts2').onclick = async () => { await engine.wake(); open
 $('name').oninput = () => { S.name = $('name').value.trim() || 'Bones'; save('name', S.name); session?.net.set({ n: S.name }); }; $('usemic').onchange = (e) => { S.mic = e.target.checked; };
 for (const b of $('moderow').children) b.onclick = () => session.setCfg({ mode: b.dataset.mode });
 $('go').onclick = () => { engine.ui(); if (session.net.kind === 'solo') return soloStart(); if (session.isHost) return session.start(); if (['play', 'load'].includes(session.cfg?.phase)) return begin(); session.net.set({ r: !session.me.r }); drawLobby(); };
-$('file').onchange = (e) => { addFile(e.target.files[0]); e.target.value = ''; }; for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.toggle('over', t === 'dragover' && screen === 'lobby'); if (t === 'drop' && screen === 'lobby') addFile(e.dataTransfer.files[0]); });
+for (const id of ['file', 'folder']) $(id).onchange = (e) => { const l = [...e.target.files].map((f) => wrap(f)); e.target.value = ''; addFiles(l); };
+$('dropdir').hidden = !('webkitdirectory' in $('folder')) || matchMedia('(pointer: coarse)').matches; $('remove').onclick = () => { const id = session.cfg?.song?.id && session.net.kind !== 'solo' ? session.cfg.song.id : S.song; engine.stop(); engine.cache.delete(id); uploads = uploads.filter((u) => u.id !== id); shelf.del(id); pickSong(SONG_IDS[0]); };
+for (const t of ['dragover', 'dragleave', 'drop']) addEventListener(t, (e) => { e.preventDefault(); $('drop').classList.toggle('over', t === 'dragover' && screen === 'lobby'); if (t === 'drop' && screen === 'lobby') dropped(e.dataTransfer).then(addFiles, (x) => note('upnote', x.message)); });
 $('resume').onclick = () => pause(false); $('quit').onclick = quitSong; $('restart').onclick = () => { play?.stop(); play = null; $('pause').hidden = true; soloStart(); }; $('menubtn').onclick = () => pause($('pause').hidden);
 addEventListener('keydown', (e) => { if (binding >= 0) { e.preventDefault(); if (e.code !== 'Escape' && e.code !== 'Enter') { const o = settings.keys.indexOf(e.code); if (o >= 0) settings.keys[o] = settings.keys[binding]; settings.keys[binding] = e.code; save('keys', settings.keys); } binding = -1; drawSettings(); return; } if (taps && !e.repeat) { e.preventDefault(); return tapped(e.timeStamp); } if (e.code === 'Escape' && screen === 'game') pause($('pause').hidden); }, true);
 document.addEventListener('visibilitychange', () => { if (document.hidden && play && !play.multi) pause(true); });

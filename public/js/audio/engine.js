@@ -3,6 +3,7 @@
 import { getSong } from './songs.js';
 import { PARTS, makeAllCharts } from '../chart/chart.js';
 import { SR } from '../chart/analyze.js';
+import { describe, packedCharts } from '../import/index.js';
 
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const PAN = { guitar: -0.35, bass: 0, drums: 0, vocals: 0, piano: 0.35 };
@@ -29,6 +30,8 @@ function job(msg, transfer = [], onProgress) {
     w.postMessage(msg, transfer);
   });
 }
+
+function add(to, b) { for (let ch = 0; ch < to.numberOfChannels; ch++) { const d = to.getChannelData(ch), x = b.getChannelData(Math.min(ch, b.numberOfChannels - 1)); for (let i = 0; i < x.length; i++) d[i] += x[i]; } }
 
 export class Engine {
   constructor() { this.volume = { music: 0.9, sfx: 0.7 }; this.offset = 0; this.cache = new Map(); this.voices = []; this.map = null; }
@@ -66,24 +69,44 @@ export class Engine {
 
   remember(id, song) { this.cache.set(id, song); const old = [...this.cache.keys()].filter((k) => k !== id); while (old.length > 2) this.cache.delete(old.shift()); }
 
-  // Decode any audio file the browser understands and chart it.
-  async loadFile(bytes, meta = {}, onProgress = () => {}) {
-    const hash = meta.id || 'up-' + fingerprint(new Uint8Array(bytes));
-    if (this.cache.has(hash)) return this.cache.get(hash);
-    onProgress(0.02, 'Decoding');
-    let full; try { full = await this.ctx.decodeAudioData(bytes.slice(0)); } catch { throw new Error('This browser could not read that file. Try an MP3, WAV, OGG or M4A.'); }
-    if (full.duration < 15) throw new Error('That song is under 15 seconds, which is too short to chart.');
-    if (full.duration > 720) throw new Error('Songs can be up to 12 minutes long.');
-    let r = meta.analysis;
+  async decode(bytes) { try { return await this.ctx.decodeAudioData(bytes.slice().buffer); } catch { throw new Error('This browser could not read that audio. MP3 and WAV work everywhere; OGG and OPUS need an up-to-date browser.'); } }
+
+  // Decode any audio file the browser understands and chart it. `meta.pack` is a
+  // song from another game: several audio files end to end, and its own charts.
+  async loadFile(bytes, meta = {}, onProgress = () => {}, part = null) {
+    bytes = new Uint8Array(bytes); const pack = meta.pack, id = meta.id || 'up-' + fingerprint(pack ? new TextEncoder().encode(fingerprint(bytes) + JSON.stringify([pack.title, pack.artist, pack.files, pack.charts, pack.sing])) : bytes);
+    if (this.cache.has(id)) { const s = this.cache.get(id); if (part) await this.split(s, part); return s; }
+    onProgress(0.02, 'Decoding'); let r = meta.analysis; const files = pack?.files || r?.files, song = { id, upload: true, title: meta.title || pack?.title || 'Untitled', artist: meta.artist || pack?.artist || 'Your song', vibe: 'Your upload', bytes, files };
+    if (files) await this.split(song, r ? part || 'all' : 'all'); else song.full = await this.decode(bytes);
+    const full = song.full; song.duration = Math.max(full.duration, song.mine?.duration || 0);
+    if (song.duration < 15) throw new Error('That song is under 15 seconds, which is too short to chart.');
+    if (song.duration > 720) throw new Error('Songs can be up to 12 minutes long.');
     if (!r) {
       const off = new OfflineAudioContext(2, Math.ceil(full.duration * SR), SR), src = off.createBufferSource(); src.buffer = full; src.connect(off.destination); src.start();
       const low = await off.startRendering(), L = low.getChannelData(0), R = low.getChannelData(1), mono = full.numberOfChannels < 2;
       const mid = new Float32Array(L.length), side = new Float32Array(L.length);
       for (let i = 0; i < mid.length; i++) { const l = L[i], q = mono ? l : R[i]; mid[i] = (l + q) / 2; side[i] = (l - q) / 2; }
       ({ r } = await job({ type: 'analyze', mid, side }, [mid.buffer, side.buffer], (p) => onProgress(0.05 + p * 0.95, 'Listening')));
+      if (pack) r = describe(pack, r, song.duration);
     }
-    const song = { id: hash, upload: true, title: meta.title || 'Untitled', artist: meta.artist || 'Your song', world: meta.world || r.world, bpm: r.bpm, key: r.key, vibe: 'Your upload', duration: full.duration, beats: r.beats, sections: r.sections, full, analysis: r, bytes, charts: makeAllCharts(r.parts, r.beats, full.duration) };
-    this.remember(hash, song); return song;
+    Object.assign(song, { world: meta.world || r.world, bpm: r.bpm, key: r.key, beats: r.beats, sections: r.sections, analysis: r, charts: r.files ? packedCharts(r, song.duration) : makeAllCharts(r.parts, r.beats, song.duration) });
+    this.remember(id, song); if (part && files) await this.split(song, part); return song;
+  }
+
+  // Songs with separate instrument files: mix everything except `part` into one
+  // buffer and keep `part` in its own, so a miss can really mute it. Two buffers
+  // however many files there are, because decoded audio is large.
+  split(song, part) {
+    if (!song.files) return song; const key = song.files.some((f) => f.role === part) ? part : 'all';
+    return (song.job = (song.job || Promise.resolve()).catch(() => {}).then(async () => {
+      if (song.split === key) return song; const mix = {};
+      for (const f of song.files) {
+        const b = await this.decode(song.bytes.subarray(f.at, f.at + f.len)), k = f.role === key ? 'mine' : 'full', old = mix[k]; let to = old;
+        if (!old || b.length > old.length || (old.numberOfChannels < 2 && b.numberOfChannels > 1)) { to = this.ctx.createBuffer(Math.min(2, Math.max(b.numberOfChannels, old?.numberOfChannels || 1)), Math.max(b.length, old?.length || 0), b.sampleRate); if (old) add(to, old); }
+        add(to, b); mix[k] = to;
+      }
+      song.full = mix.full || mix.mine; song.mine = mix.full ? mix.mine : null; song.split = key; return song;
+    }));
   }
 
   // ---- playback -----------------------------------------------------------
@@ -105,6 +128,7 @@ export class Engine {
     } else {
       const f = c.createBiquadFilter(); f.type = 'peaking'; const [hz, q] = CUT[myPart] || CUT.guitar; f.frequency.value = hz; f.Q.value = q; f.gain.value = 0; f.connect(bus); this.dip = f;
       start(song.full, f);
+      if (song.mine) { const g = c.createGain(); g.connect(bus); if (song.split === myPart) { this.dip = null; this.duckers[myPart] = { g, lvl: 1 }; } start(song.mine, g); }
     }
     this.playing = true; this.muted = false; this.map = null;
   }

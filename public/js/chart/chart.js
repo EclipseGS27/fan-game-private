@@ -6,7 +6,7 @@ export const PARTS = ['guitar', 'bass', 'drums', 'vocals', 'piano'];
 export const DIFFS = ['easy', 'normal', 'hard', 'expert'];
 export const KICK = 4;
 
-const RULES = {
+export const RULES = {
   //        min gap (s)  metric floor  chords  biggest lane jump  ghost taps break combo
   easy:   { gap: 0.46, floor: 0.70, chord: 0, jump: 1, sameGap: 0.46 },
   normal: { gap: 0.28, floor: 0.42, chord: 0.12, jump: 2, sameGap: 0.3 },
@@ -25,7 +25,7 @@ export function beatPos(beats, t) {
   while (hi - lo > 1) { const m = (lo + hi) >> 1; if (beats[m] <= t) lo = m; else hi = m; }
   return lo + (t - beats[lo]) / (beats[hi] - beats[lo]);
 }
-function metric(pos) {
+export function metric(pos) {
   const near = (div) => Math.abs(pos * div - Math.round(pos * div)) / div < 0.07;
   if (near(1)) { const b = ((Math.round(pos) % 4) + 4) % 4; return b === 0 ? 1 : b === 2 ? 0.9 : 0.8; }
   if (near(2)) return 0.52;
@@ -33,7 +33,7 @@ function metric(pos) {
   return 0.12;
 }
 
-function thin(cands, gap) {
+export function thin(cands, gap) {
   // Keep the strongest hits first, never closer together than `gap`.
   const kept = [];
   for (const c of [...cands].sort((a, b) => b.w - a.w || a.t - b.t)) {
@@ -124,7 +124,7 @@ function melodicLanes(cands, R, diff, spb) {
 }
 
 // Glowing phrases that charge Overdrive: one bar in every eight or so.
-function markOverdrive(notes, beats) {
+export function markOverdrive(notes, beats) {
   let phrase = 0;
   for (let b = 8; b + 4 < beats.length; b += 28) {
     const from = beats[b] - 0.02, to = beats[Math.min(b + 8, beats.length - 1)] - 0.02;

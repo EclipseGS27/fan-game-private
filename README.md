@@ -29,6 +29,10 @@ Keys can be changed in Settings. Settings also measures the delay of wireless he
 - **Band play.** When everyone nails the same beat, the band is "locked in" and scores a bonus. Overlapping Overdrives multiply. Someone who falls is lifted back up by bandmates' hits.
 - **Songs.** The four built-in songs are original. They are written as notes in `public/js/audio/songs.js` and played by the instruments in `synth.js`, one track per part, so missing a note mutes your instrument.
 - **Uploads.** `public/js/chart/analyze.js` finds the tempo, beats, drums and melodies in any audio file. `chart.js` turns them into charts for five parts and four difficulties. The file is stored in the browser, and goes to the game server only when you play it with a band. The server keeps it in memory while the room is open.
+- **osu! and Clone Hero.** `public/js/import` reads `.osz` (all four modes) and Clone Hero songs as a folder, `.zip` or `.sng`, with `notes.chart` or `notes.mid`. Several songs, or a folder of songs, can be added at once. Each becomes one stored record that plays and is shared like any upload.
+  - Five frets, piano-style osu!mania keys and osu! screen positions are fitted to four lanes by `lanes.js`, which keeps the direction of every phrase. Open notes and thumb keys use the wide bar. Four-key osu!mania and Clone Hero drums need no changes.
+  - An osu! map plays on Guitar and Keys, and osu!taiko on Drums. Parts and difficulties a song lacks are filled in: parts by listening to the audio, easier difficulties by thinning the original chart.
+  - Clone Hero songs with one file per instrument mute your own instrument when you miss.
 - **Art.** Everything is drawn in code under `public/js/gfx`. `worlds.js` holds the four worlds; `skeleton.js` holds the band.
 
 ## Known limits
@@ -36,8 +40,11 @@ Keys can be changed in Settings. Settings also measures the delay of wireless he
 - Charts for uploaded songs come from the finished mix, not from separated instruments. The rhythm is dependable, but a part can pick up notes that another instrument played. Songs built on off-beat guitar, such as ska and reggae, can be read half a beat out.
 - For an uploaded song, a miss dips your instrument's part of the sound instead of muting it.
 
+- osu! hit sounds, storyboards, scroll speed changes and slider ticks are ignored. Clone Hero hammer-ons and taps are ordinary notes, and six-fret tracks are skipped.
+- Songs over 40 MB cannot be sent to the band by the game server.
+
 ## Tests
 
-`npm test`
+`npm test`. `test/packs.js` writes osu! and Clone Hero songs in their real file formats, so no outside songs are needed.
 
 Fonts: Jersey 10, Jersey 15 and Jacquard 24, under the SIL Open Font License (see `public/fonts`).
