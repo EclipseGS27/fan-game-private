@@ -1,0 +1,13 @@
+{
+  "name": "dead-encore",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Pixel-art skeleton band rhythm game for the browser, built for multiplayer.",
+  "type": "module",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test"
+  },
+  "engines": { "node": ">=20" },
+  "dependencies": { "ws": "^8.18.0" }
+}

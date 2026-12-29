@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Dead Encore</title>
+<meta name="claude:search" content="A pixel-art rhythm game with a band of skeletons. Pick guitar, bass, drums, vocals or keys, hit notes on a runway in time with the music, and play with friends using a four-letter room code. Four original songs, four worlds, four difficulty levels, and automatic note charts for any song you load. Similar to Rock Band and Guitar Hero.">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#0b080d">
+<link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+<canvas id="view" aria-label="Game stage"></canvas>
+<main id="ui">
+  <section id="title" class="screen">
+    <h1><span>Dead</span><span>Encore</span></h1>
+    <div class="menu">
+      <button id="solo" class="big">Play solo</button>
+      <button id="host" class="big alt">Start a band</button>
+      <form id="joinform"><input id="code" maxlength="4" placeholder="CODE" autocomplete="off" autocapitalize="characters" spellcheck="false" aria-label="Room code"><button>Join</button></form>
+      <button id="opts" class="quiet">Settings</button>
+    </div>
+    <p id="titlenote" role="status"></p>
+  </section>
+  <section id="lobby" class="screen" hidden>
+    <header><button id="leave" class="quiet">Leave</button><div id="room"></div><button id="opts2" class="quiet">Settings</button></header>
+    <div class="cols">
+      <div class="panel" id="songs"><h2>Setlist</h2><div id="songlist"></div><label id="drop" class="button"><input id="file" type="file" accept="audio/*,.mp3,.wav,.ogg,.m4a,.flac"><span>Add your own song</span></label><p id="upnote" role="status"></p></div>
+      <div class="panel" id="you"><h2 id="songname"></h2><p id="songmeta"></p><div id="worlds" hidden></div><h3>Your part</h3><div id="partlist"></div><h3>Difficulty</h3><div id="difflist"></div><label id="microw" class="check" hidden><input type="checkbox" id="usemic"><span>Sing into a microphone (headphones help)</span></label></div>
+      <div class="panel" id="band"><h2>The band</h2><label class="field">Your name<input id="name" maxlength="14" autocomplete="off" spellcheck="false"></label><div id="players"></div><div id="moderow" hidden><button data-mode="band">Together</button><button data-mode="duel">Against each other</button></div><button id="go" class="big">Play</button><p id="gonote" role="status"></p></div>
+    </div>
+  </section>
+  <section id="loading" class="screen center" hidden><h2 id="loadtext">Tuning up</h2><div class="bar"><i id="loadbar"></i></div><p id="loadnote"></p></section>
+  <section id="pause" class="screen center shade" hidden><h2>Paused</h2><button id="resume" class="big">Keep playing</button><button id="restart">Start over</button><button id="quit" class="quiet">Leave the song</button></section>
+  <section id="results" class="screen center" hidden><div class="panel" id="resbox"></div></section>
+  <section id="settings" class="screen center shade" hidden><div class="panel" id="setbox"></div></section>
+  <button id="menubtn" hidden aria-label="Pause">II</button>
+</main>
+<script type="module" src="js/main.js"></script>
+</body>
+</html>
