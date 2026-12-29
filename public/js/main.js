@@ -87,8 +87,10 @@ function readLink(s) { let u; try { u = new URL(/^https?:/i.test(s) ? s : 'https
 function drawFound() { // returns the text the setlist should be filtered by
   const q = $('find').value.trim(), box = $('found'), link = q && readLink(q); box.hidden = !q; if (!q) { box.dataset.q = ''; return ''; } if (box.dataset.q === q) return link ? '' : q; box.dataset.q = q;
   const go = (href, textContent) => el('a', { className: 'button', href, target: '_blank', rel: 'noopener noreferrer', textContent }), say = (textContent) => el('p', { textContent }), here = [...SONG_IDS, ...uploads.map((u) => u.id)].some((id) => matches(songInfo(id), q)), e = encodeURIComponent(q);
+  // Chorus Encore has no documented link to a search, so the words are copied for pasting instead.
+  const tip = say(`On Chorus Encore, paste “${q}” into its search box. Download a song, then press Add songs and pick it.`), chorus = go('https://www.enchor.us/', 'Search Chorus Encore (Clone Hero)'); chorus.onclick = () => { navigator.clipboard?.writeText(q).then(() => { tip.textContent = 'Your search is copied. Paste it into Chorus Encore’s search box, download a song, then press Add songs and pick it.'; }, () => {}); };
   if (link) box.replaceChildren(...(link.site === 'youtube' ? [say('The game can’t take music from YouTube links. If you have the song as a file, press Add songs and it gets a chart automatically.')] : [go(link.url, link.site === 'osu' ? 'Open this beatmap on osu!' : 'Open this link'), say('Download the file there, then press Add songs and pick it.')]));
-  else box.replaceChildren(say(here ? 'In your setlist, below. Or look for more:' : 'Not in your setlist. Look for it here:'), go(`https://osu.ppy.sh/beatmapsets?q=${e}`, 'Search osu! beatmaps'), go(`https://www.fullcombo.net/?s=${e}`, 'Search free Clone Hero songs'), say('Download a song there, then press Add songs and pick it.'));
+  else box.replaceChildren(say(here ? 'In your setlist, below. Or look for more:' : 'Not in your setlist. Look for it here:'), go(`https://osu.ppy.sh/beatmapsets?q=${e}`, 'Search osu! beatmaps'), chorus, go(`https://www.fullcombo.net/?s=${e}`, 'Search Fullcombo originals'), tip);
   return link ? '' : q;
 }
 
